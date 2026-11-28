@@ -1,5 +1,5 @@
 import express from "express";
-import { loginPathology, getPathologyProfile, updatePathologyProfile, getMySelectedTests, updateSingleTestPricing, getLabDashboardData } from "../../controllers/pathology/pathology.controller.js";
+import { sendPathologyOtp, loginPathology, getPathologyProfile, updatePathologyProfile, getMySelectedTests, updateSingleTestPricing, getLabDashboardData } from "../../controllers/pathology/pathology.controller.js";
 import { getAllSlots, generateSlots, getLabSlots, deleteSlot } from "../../controllers/pathology/slot.controller.js";
 import { getMyLabBookings, updateBookingStatus, uploadTestReport, getSingleBookingDetails, getLabReports } from "../../controllers/pathology/bookingManagement.controller.js";
 import { createLabOffer, updateLabOffer, getMyOffers, getActiveLabOffers, deleteLabOffer, toggleLabOfferStatus } from "../../controllers/pathology/labOffer.controller.js";
@@ -20,6 +20,7 @@ const cpUpload = upload.fields([
   { name: "certificationFiles", maxCount: 10 },
 ]);
 
+router.post("/send-otp", sendPathologyOtp);
 router.post("/login", loginPathology);
 router.get("/profile", pathologyAuth, getPathologyProfile);
 router.put("/update-profile", pathologyAuth, upload.any(), updatePathologyProfile);

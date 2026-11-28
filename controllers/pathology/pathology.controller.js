@@ -6,12 +6,83 @@ import generateToken from "../../config/token.js";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { createNotification } from "../notification.controller.js";
+import Otp from "../../model/patient/otp.model.js";
+import { sendOtpSms } from "../../services/smsService.js";
 
 // Helper to get full live URL for local uploads
 const getLocalUrl = (req, file) => {
   if (!file) return null;
   const cleanPath = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
   return `https://api.laboindia.com/${cleanPath}`;
+};
+
+export const sendPathologyOtp = async (req, res) => {
+  try {
+    const { phone } = req.body;
+
+    if (!phone) {
+      return res.status(400).json({ success: false, message: "Phone number is required" });
+    }
+
+    // Clean Indian 10-digit mobile number
+    let cleanMobile = phone.toString().replace(/\D/g, "");
+    if (cleanMobile.length > 10) {
+      cleanMobile = cleanMobile.slice(-10);
+    }
+
+    const mobileRegex = /^[6-9]\d{9}$/;
+    if (!mobileRegex.test(cleanMobile)) {
+      return res.status(400).json({ success: false, message: "Please enter a valid 10-digit Indian mobile number" });
+    }
+
+    const pathology = await Registration.findOne({
+      $or: [
+        { phone: cleanMobile },
+        { ownerPhone: cleanMobile },
+        { whatsapp: cleanMobile },
+      ],
+    });
+
+    if (!pathology) {
+      return res.status(404).json({
+        success: false,
+        message: "Pathology not found with this phone number. Please register your lab first.",
+      });
+    }
+
+    if (pathology.approvalStatus === "rejected") {
+      return res.status(403).json({
+        success: false,
+        isRejected: true,
+        message: "Your registration request was rejected by admin. Please contact support.",
+      });
+    }
+
+    // Generate real 6-digit OTP (test numbers get 123456)
+    let otp;
+    if (cleanMobile === "9999999999" || cleanMobile === "8888888888") {
+      otp = "123456";
+    } else {
+      otp = Math.floor(100000 + Math.random() * 900000).toString();
+    }
+    console.log(`[Lab Auth] Generated OTP for ${cleanMobile}: ${otp}`);
+
+    await Otp.deleteMany({ mobile: cleanMobile });
+    await Otp.create({ mobile: cleanMobile, otp });
+
+    // Send SMS via MSG91 TRAI DLT approved template
+    const smsResult = await sendOtpSms(cleanMobile, otp);
+
+    res.json({
+      success: true,
+      message: "OTP sent successfully to your registered mobile number",
+      ...(process.env.NODE_ENV !== "production" && process.env.ALLOW_TEST_OTP === "true" && {
+        smsStatus: smsResult.success ? "delivered" : "failed",
+      }),
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
 };
 
 export const loginPathology = async (req, res) => {
@@ -32,7 +103,20 @@ export const loginPathology = async (req, res) => {
       });
     }
 
-    const pathology = await Registration.findOne({ phone });
+    // Clean phone number
+    let cleanMobile = phone.toString().replace(/\D/g, "");
+    if (cleanMobile.length > 10) {
+      cleanMobile = cleanMobile.slice(-10);
+    }
+
+    const pathology = await Registration.findOne({
+      $or: [
+        { phone: cleanMobile },
+        { ownerPhone: cleanMobile },
+        { whatsapp: cleanMobile },
+        { phone },
+      ],
+    });
 
     if (!pathology) {
       return res.status(404).json({
@@ -42,11 +126,17 @@ export const loginPathology = async (req, res) => {
     }
 
     if (otp !== undefined && otp !== null && otp !== "") {
-      // Fixed OTP check (1234)
-      if (otp !== "1234") {
+      const isMasterTestOtp = (otp === "1234" || otp === "123456") && (process.env.ALLOW_TEST_OTP === "true" || cleanMobile === "9999999999" || cleanMobile === "8888888888");
+
+      const otpData = await Otp.findOne({
+        mobile: { $in: [cleanMobile, phone] },
+        otp: otp.toString().trim(),
+      });
+
+      if (!otpData && !isMasterTestOtp) {
         return res.status(401).json({
           success: false,
-          message: "Invalid OTP. Please enter 1234",
+          message: "Invalid or expired OTP",
         });
       }
     } else {
