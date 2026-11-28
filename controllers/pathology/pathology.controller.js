@@ -139,6 +139,22 @@ export const loginPathology = async (req, res) => {
           message: "Invalid or expired OTP",
         });
       }
+
+      // Strict 5-minute expiry check
+      if (otpData && !isMasterTestOtp) {
+        const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+        const isExpired = Date.now() - new Date(otpData.createdAt).getTime() > OTP_EXPIRY_MS;
+        if (isExpired) {
+          await Otp.deleteMany({ mobile: { $in: [cleanMobile, phone] } });
+          return res.status(401).json({
+            success: false,
+            message: "OTP has expired. Please request a new one.",
+          });
+        }
+      }
+
+      // Delete OTP on successful verification so it cannot be reused
+      await Otp.deleteMany({ mobile: { $in: [cleanMobile, phone] } });
     } else {
       // Secure password check
       let isMatch = false;

@@ -63,6 +63,19 @@ export const verifyOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid or expired OTP" });
     }
 
+    // Strict 5-minute expiry check
+    if (otpData && !isMasterTestOtp) {
+      const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+      const isExpired = Date.now() - new Date(otpData.createdAt).getTime() > OTP_EXPIRY_MS;
+      if (isExpired) {
+        await Otp.deleteMany({ mobile });
+        return res.status(400).json({ success: false, message: "OTP has expired. Please request a new one." });
+      }
+    }
+
+    // Delete OTP on successful verification so it cannot be reused
+    await Otp.deleteMany({ mobile });
+
     let patient = await Patient.findOne({ mobile });
     let isNewUser = false;
 
