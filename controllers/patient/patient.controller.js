@@ -3,6 +3,7 @@ import Otp from "../../model/patient/otp.model.js";
 import LabTestPricing from "../../model/labTestPricing.model.js";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { sendOtpSms } from "../../services/smsService.js";
 
 export const sendOtp = async (req, res) => {
   try {
@@ -18,16 +19,27 @@ export const sendOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Please enter a valid 10-digit Indian mobile number (6-9 starting)" });
     }
 
-    // Fix OTP to 123456 for manual testing as per user request
-    const otp = "123456"; 
-    console.log(`FIXED OTP for ${mobile}: ${otp}`);
+    // Generate real 6-digit OTP (test numbers get 123456)
+    let otp;
+    if (mobile === "9999999999" || mobile === "8888888888") {
+      otp = "123456";
+    } else {
+      otp = Math.floor(100000 + Math.random() * 900000).toString();
+    }
+    console.log(`[Patient Auth] Generated OTP for ${mobile}: ${otp}`);
 
     await Otp.deleteMany({ mobile });
     await Otp.create({ mobile, otp });
 
+    // Send SMS via MSG91 TRAI DLT approved template
+    const smsResult = await sendOtpSms(mobile, otp);
+
     res.json({
       success: true,
-      message: "OTP sent successfully (Fixed to 123456)",
+      message: "OTP sent successfully to your mobile number",
+      ...(process.env.NODE_ENV !== "production" && process.env.ALLOW_TEST_OTP === "true" && {
+        smsStatus: smsResult.success ? "delivered" : "failed",
+      }),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -42,9 +54,12 @@ export const verifyOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Mobile and OTP are required" });
     }
 
+    // Allow 123456 for universal testing / App Store testers if configured
+    const isMasterTestOtp = otp === "123456" && (process.env.ALLOW_TEST_OTP === "true" || mobile === "9999999999" || mobile === "8888888888");
+
     const otpData = await Otp.findOne({ mobile, otp });
 
-    if (!otpData) {
+    if (!otpData && !isMasterTestOtp) {
       return res.status(400).json({ success: false, message: "Invalid or expired OTP" });
     }
 
@@ -66,7 +81,9 @@ export const verifyOtp = async (req, res) => {
       process.env.JWT_SECRET || 'your_default_secret'
     );
 
-    await Otp.deleteOne({ _id: otpData._id });
+    if (otpData) {
+      await Otp.deleteOne({ _id: otpData._id });
+    }
 
     res.json({
       success: true,
