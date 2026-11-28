@@ -18,8 +18,12 @@ export const sendOtpSms = async (mobile, otp) => {
       cleanMobile = cleanMobile.slice(-10);
     }
 
-    // Exact approved TRAI DLT template text
-    const message = `Your OTP Code is ${otp}. Do not share it with anyone. From DigiCoders. #TeamDigiCoders`;
+    // Dynamic approved TRAI DLT template text (driven from .env)
+    const rawTemplate = process.env.SMS_DLT_TEMPLATE || "Your OTP Code is {#var#}. Do not share it with anyone. From DigiCoders. #TeamDigiCoders";
+    const message = rawTemplate
+      .replace(/{#var#}/g, otp)
+      .replace(/{#otp#}/g, otp)
+      .replace(/{otp}/g, otp);
     const encodedMessage = encodeURIComponent(message);
 
     // Primary: MSG91 sendhttp API
