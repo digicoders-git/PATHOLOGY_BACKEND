@@ -230,7 +230,7 @@ export const createPlanPurchaseOrder = async (req, res) => {
 export const verifyPlanPurchase = async (req, res) => {
     try {
         const labId = req.user.id;
-        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planId, coinsUsed } = req.body;
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planId } = req.body;
 
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !planId) {
             return res.status(400).json({ success: false, message: "Missing payment details or planId" });
@@ -247,27 +247,70 @@ export const verifyPlanPurchase = async (req, res) => {
             return res.status(400).json({ success: false, message: "Payment verification failed. Invalid signature." });
         }
 
+        const Registration = (await import("../model/registration.model.js")).default;
+
+        // Prevent replay: ensure this payment/order hasn't already activated a plan
+        const alreadyProcessed = await Registration.findOne({
+            $or: [
+                { "purchasedPlans.razorpayPaymentId": razorpay_payment_id },
+                { "purchasedPlans.razorpayOrderId": razorpay_order_id },
+            ],
+        });
+        if (alreadyProcessed) {
+            return res.status(400).json({
+                success: false,
+                message: "This payment has already been verified and processed.",
+            });
+        }
+
         const plan = await Plan.findById(planId);
         if (!plan) {
             return res.status(404).json({ success: false, message: "Plan not found" });
         }
 
-        const Registration = (await import("../model/registration.model.js")).default;
         const lab = await Registration.findById(labId);
         if (!lab) {
             return res.status(404).json({ success: false, message: "Lab not found" });
         }
 
-        // Determine coins to deduct safely
-        let finalCoinsUsed = 0;
-        try {
-            const razorpayOrder = await getRazorpay().orders.fetch(razorpay_order_id);
-            if (razorpayOrder && razorpayOrder.notes && razorpayOrder.notes.coinsUsed) {
-                finalCoinsUsed = Number(razorpayOrder.notes.coinsUsed) || 0;
-            }
-        } catch (e) {
-            finalCoinsUsed = Number(coinsUsed) || 0;
+        // Verify Razorpay order & payment status directly with Razorpay API
+        const rzp = getRazorpay();
+        const [razorpayOrder, razorpayPayment] = await Promise.all([
+            rzp.orders.fetch(razorpay_order_id),
+            rzp.payments.fetch(razorpay_payment_id),
+        ]);
+
+        if (!razorpayOrder || !razorpayPayment) {
+            return res.status(400).json({ success: false, message: "Unable to verify payment with Razorpay." });
         }
+
+        if (
+            razorpayOrder.notes?.labId &&
+            razorpayOrder.notes.labId.toString() !== labId.toString()
+        ) {
+            return res.status(403).json({ success: false, message: "Payment order does not belong to this lab." });
+        }
+
+        if (
+            razorpayOrder.notes?.planId &&
+            razorpayOrder.notes.planId.toString() !== planId.toString()
+        ) {
+            return res.status(400).json({ success: false, message: "Payment order plan mismatch." });
+        }
+
+        if (
+            razorpayPayment.order_id !== razorpay_order_id ||
+            !["captured", "authorized"].includes(razorpayPayment.status) ||
+            Number(razorpayPayment.amount || 0) < Number(razorpayOrder.amount || 0)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Payment not completed or captured on Razorpay.",
+            });
+        }
+
+        const finalCoinsUsed = Number(razorpayOrder.notes?.coinsUsed) || 0;
+        const amountPaidRupees = Math.round(Number(razorpayPayment.amount || 0) / 100);
 
         // Deduct wallet coins if used
         if (finalCoinsUsed > 0) {
@@ -296,6 +339,10 @@ export const verifyPlanPurchase = async (req, res) => {
             planId: plan._id,
             purchaseDate: now,
             expiryDate: expiryDate,
+            paymentMethod: "online",
+            amountPaid: amountPaidRupees,
+            razorpayOrderId: razorpay_order_id,
+            razorpayPaymentId: razorpay_payment_id,
             status: "active"
         });
 
@@ -410,6 +457,8 @@ export const purchasePlanWithWallet = async (req, res) => {
             planId: plan._id,
             purchaseDate: now,
             expiryDate: expiryDate,
+            paymentMethod: "wallet",
+            amountPaid: plan.price,
             status: "active"
         });
 

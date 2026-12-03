@@ -139,6 +139,10 @@ const registrationSchema = new mongoose.Schema(
     upiId: {
       type: String,
     },
+    paymentQr: {
+      type: String,
+      default: "",
+    },
     bankName: {
       type: String,
     },
@@ -242,6 +246,20 @@ const registrationSchema = new mongoose.Schema(
         },
         bookingsGranted: {
           type: Number,
+        },
+        paymentMethod: {
+          type: String,
+          enum: ["online", "wallet", "admin"],
+          default: "online",
+        },
+        amountPaid: {
+          type: Number,
+        },
+        razorpayOrderId: {
+          type: String,
+        },
+        razorpayPaymentId: {
+          type: String,
         },
         status: {
           type: String,

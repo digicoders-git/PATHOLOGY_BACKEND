@@ -31,6 +31,7 @@ const cpUpload = upload.fields([
   { name: "cmoCertificate", maxCount: 1 },
   { name: "gstCertificate", maxCount: 1 },
   { name: "gstDoc", maxCount: 1 },
+  { name: "paymentQr", maxCount: 1 },
 ]);
 
 // Public routes

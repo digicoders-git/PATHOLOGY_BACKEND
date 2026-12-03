@@ -399,13 +399,13 @@ export const getAllBookings = async (req, res) => {
     const [oldBookings, newBookings] = await Promise.all([
       Booking.find(oldFilter)
         .populate("patient", "name mobile email")
-        .populate("registration", "labName city phone")
+        .populate("registration", "labName city phone paymentQr upiId")
         .populate("tests.test", "title test_code")
         .sort({ createdAt: -1 }),
 
       TestBooking.find(newFilter)
         .populate("patientId", "name mobile email")
-        .populate("labId", "labName city phone")
+        .populate("labId", "labName city phone paymentQr upiId")
         .populate({
           path: "labTestPricingId",
           populate: { path: "test", select: "title test_code" },

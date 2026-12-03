@@ -8,12 +8,37 @@ import mongoose from "mongoose";
 import { createNotification } from "../notification.controller.js";
 import Otp from "../../model/patient/otp.model.js";
 import { sendOtpSms } from "../../services/smsService.js";
+import { toPublicUploadUrl } from "../../middleware/multer.js";
 
 // Helper to get full live URL for local uploads
 const getLocalUrl = (req, file) => {
   if (!file) return null;
-  const cleanPath = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
-  return `https://api.laboindia.com/${cleanPath}`;
+  return toPublicUploadUrl(file);
+};
+
+const normalizeLabMediaFields = (obj) => {
+  if (!obj || typeof obj !== "object") return obj;
+  const mediaKeys = [
+    "labLogo",
+    "labBanner",
+    "paymentQr",
+    "pathologyDocs",
+    "cmoCertificate",
+    "gstCertificate",
+    "gstDoc",
+    "nablCert",
+  ];
+  for (const key of mediaKeys) {
+    if (obj[key]) {
+      obj[key] = toPublicUploadUrl(obj[key]);
+    }
+  }
+  if (Array.isArray(obj.Certification)) {
+    obj.Certification = obj.Certification.map((c) =>
+      c && typeof c === "object" && c.file ? { ...c, file: toPublicUploadUrl(c.file) } : c
+    );
+  }
+  return obj;
 };
 
 export const sendPathologyOtp = async (req, res) => {
@@ -197,7 +222,7 @@ export const loginPathology = async (req, res) => {
 
     const token = generateToken(pathology._id, pathology.role || "pathology");
 
-    const pathologyData = pathology.toObject();
+    const pathologyData = normalizeLabMediaFields(pathology.toObject());
     delete pathologyData.password;
 
     res.status(200).json({
@@ -234,7 +259,7 @@ export const getPathologyProfile = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        ...pathology.toObject(),
+        ...normalizeLabMediaFields(pathology.toObject()),
         testPricing: testPricing,
       },
     });
@@ -295,6 +320,8 @@ export const updatePathologyProfile = async (req, res) => {
         else if (f.fieldname === "gstCertificate" || f.fieldname === "gstDoc") {
           formData.gstCertificate = url;
           formData.gstDoc = url;
+        } else if (f.fieldname === "paymentQr") {
+          formData.paymentQr = url;
         } else if (f.fieldname === "certificationFiles") {
           certUploadedFiles.push({ file: f, url });
         }
@@ -353,6 +380,20 @@ export const updatePathologyProfile = async (req, res) => {
       console.error("Parse error in pathology update:", e);
     }
 
+const resolveDiscountPercent = (price, discountPrice, rawPercent) => {
+  const cleanRaw = rawPercent !== undefined && rawPercent !== null ? String(rawPercent).trim() : "";
+  if (cleanRaw && cleanRaw !== "0%" && cleanRaw !== "0") {
+    return cleanRaw.endsWith("%") ? cleanRaw : `${cleanRaw}%`;
+  }
+  const numPrice = Number(price) || 0;
+  const numDiscount = Number(discountPrice) || 0;
+  if (numPrice > 0 && numDiscount >= 0 && numDiscount < numPrice) {
+    const rounded = Math.round(((numPrice - numDiscount) / numPrice) * 100 * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded}%`;
+  }
+  return "0%";
+};
+
     // Handle selectedTests array: extract IDs and upsert LabTestPricing
     if (Array.isArray(formData.selectedTests)) {
       const testIds = [];
@@ -360,11 +401,18 @@ export const updatePathologyProfile = async (req, res) => {
       for (const item of formData.selectedTests) {
         if (typeof item === 'object' && item !== null && item._id) {
           testIds.push(item._id);
+          const itemPrice = Number(item.lab_price ?? item.price ?? 0);
+          const itemDiscountPrice = Number(item.lab_discount_price ?? item.discountPrice ?? itemPrice);
           pricingUpdates.push({
             registration: id,
             test: item._id,
-            price: item.lab_price ?? item.price ?? 0,
-            discountPrice: item.lab_discount_price ?? item.discountPrice ?? (item.lab_price ?? 0),
+            price: itemPrice,
+            discountPrice: itemDiscountPrice,
+            discountPercent: resolveDiscountPercent(
+              itemPrice,
+              itemDiscountPrice,
+              item.discount_percent ?? item.discountPercent
+            ),
             addedBy: id,
           });
         } else {
@@ -419,7 +467,7 @@ export const updatePathologyProfile = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Profile updated successfully",
-      data: updated,
+      data: normalizeLabMediaFields(updated.toObject ? updated.toObject() : updated),
     });
   } catch (error) {
     console.error("Pathology Update Error:", error);
@@ -445,15 +493,18 @@ export const getMySelectedTests = async (req, res) => {
     // Combine test details with lab-specific pricing
     const combinedData = lab.selectedTests.map(test => {
       const pricing = pricings.find(p => p.test && p.test.toString() === test._id.toString());
+      const labPrice = Number(pricing ? pricing.price : test.price) || 0;
+      const labDiscountPrice = Number(pricing ? pricing.discountPrice : test.price) || 0;
+      const discountPercent = resolveDiscountPercent(labPrice, labDiscountPrice, pricing?.discountPercent);
       return {
         _id: test._id,
         title: test.title,
         test_code: test.test_code,
         image: test.image,
         mrp: test.mrp,
-        lab_price: pricing ? pricing.price : test.price,
-        lab_discount_price: pricing ? pricing.discountPrice : test.price,
-        discountPercent: pricing ? pricing.discountPercent : "0%",
+        lab_price: labPrice,
+        lab_discount_price: labDiscountPrice,
+        discountPercent,
         pricingId: pricing ? pricing._id : null
       };
     });
@@ -477,13 +528,17 @@ export const updateSingleTestPricing = async (req, res) => {
       return res.status(400).json({ success: false, message: "testId is required" });
     }
 
+    const numPrice = Number(price) || 0;
+    const numDiscountPrice = Number(discountPrice ?? price) || 0;
+    const finalDiscountPercent = resolveDiscountPercent(numPrice, numDiscountPrice, discountPercent);
+
     // Upsert pricing: Update if exists, create if not
     const pricing = await LabTestPricing.findOneAndUpdate(
       { registration: labId, test: testId },
       { 
-        price, 
-        discountPrice, 
-        discountPercent: discountPercent || "",
+        price: numPrice, 
+        discountPrice: numDiscountPrice, 
+        discountPercent: finalDiscountPercent,
         addedBy: labId,
         isDeleted: false,
         status: true

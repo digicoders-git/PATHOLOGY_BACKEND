@@ -7,19 +7,18 @@ const require = createRequire(import.meta.url);
 const XLSX = require('xlsx');
 import fs from "fs";
 import { createNotification } from "./notification.controller.js";
+import { toPublicUploadUrl } from "../middleware/multer.js";
 
 // Helper: returns full live URL for local uploads
 const getLocalUrl = (req, file) => {
   if (!file) return null;
-  const cleanPath = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
-  return `https://api.laboindia.com/${cleanPath}`;
+  return toPublicUploadUrl(file);
 };
 
 // Same helper for images (no cloudinary)
 const getFileUrl = async (file) => {
   if (!file) return null;
-  const cleanPath = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
-  return `https://api.laboindia.com/${cleanPath}`;
+  return toPublicUploadUrl(file);
 };
 
 export const createRegistration = async (req, res) => {
@@ -63,6 +62,9 @@ export const createRegistration = async (req, res) => {
         const gstUrl = getLocalUrl(req, req.files.gstDoc[0]);
         formData.gstCertificate = gstUrl;
         formData.gstDoc = gstUrl;
+      }
+      if (req.files.paymentQr) {
+        formData.paymentQr = getLocalUrl(req, req.files.paymentQr[0]);
       }
     }
 
@@ -614,37 +616,6 @@ export const updateApprovalStatus = async (req, res) => {
     if (approvalStatus === "approved") {
       registration.status = true;
       registration.adminQuery = "";
-
-      // Credit 100 Welcome Bonus points upon Admin approval (if not already given)
-      try {
-        const WalletTransaction = (await import("../model/walletTransaction.model.js")).default;
-        const existingBonus = await WalletTransaction.findOne({
-          labId: registration._id,
-          description: { $regex: /Welcome Bonus/i },
-        });
-
-        if (!existingBonus) {
-          registration.walletBalance = (Number(registration.walletBalance) || 0) + 100;
-
-          await WalletTransaction.create({
-            labId: registration._id,
-            amount: 100,
-            type: "credit",
-            description: "Welcome Bonus - 100 Points on Account Approval",
-            status: "success",
-          });
-
-          const LabNotification = (await import("../model/labNotification.model.js")).default;
-          await LabNotification.create({
-            labId: registration._id,
-            title: "Welcome Bonus Credited! 🎁",
-            body: "Congratulations! 100 points have been credited to your lab wallet upon approval of your registration.\n\n— Team Labo India",
-            type: "WALLET",
-          });
-        }
-      } catch (wErr) {
-        console.error("APPROVAL_WALLET_BONUS_ERR:", wErr);
-      }
     } else if (approvalStatus === "rejected") {
       registration.status = false;
       if (reason) registration.rejectReason = reason;
@@ -662,7 +633,7 @@ export const updateApprovalStatus = async (req, res) => {
 
       if (approvalStatus === "approved") {
         notifTitle = "Account Approved! 🎉";
-        notifMsg = "Congratulations! Your lab registration has been approved by Admin and 100 welcome bonus points have been credited to your wallet. You can now login and complete your lab profile.\n\n— Team Labo India";
+        notifMsg = "Congratulations! Your lab registration has been approved by Admin. You can now login and complete your lab profile.\n\n— Team Labo India";
       } else if (approvalStatus === "hold") {
         notifTitle = "Action Required: Registration on Hold ⚠️";
         notifMsg = `${reason ? `Admin Query: ${reason}\n\n` : ""}Please update your details for verification.\n\n— Team Labo India`;
@@ -790,6 +761,9 @@ export const updateRegistration = async (req, res) => {
         const gstUrl = getLocalUrl(req, req.files.gstDoc[0]);
         formData.gstCertificate = gstUrl;
         formData.gstDoc = gstUrl;
+      }
+      if (req.files.paymentQr) {
+        formData.paymentQr = getLocalUrl(req, req.files.paymentQr[0]);
       }
     }
 
@@ -1175,7 +1149,7 @@ export const getLabsByTest = async (req, res) => {
     const labPricings = await LabTestPricing.find({ test: testId, isDeleted: { $ne: true } })
       .populate({
         path: "registration",
-        select: "labName labLogo labType fullAddress phone email rating status description",
+        select: "labName labLogo labType fullAddress phone email rating status description paymentQr upiId",
       });
 
     // Filter out entries where registration is null

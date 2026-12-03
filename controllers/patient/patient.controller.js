@@ -307,7 +307,7 @@ export const getAllTestPricingForPatient = async (req, res) => {
       .populate("test")
       .populate({
         path: "registration",
-        select: "labName labLogo fullAddress city areaName phone email",
+        select: "labName labLogo fullAddress city areaName phone email paymentQr upiId",
       })
       .sort({ createdAt: -1 });
 

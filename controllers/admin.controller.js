@@ -1,11 +1,12 @@
 import generateToken from "../config/token.js"
 import Admin from "../model/admin.models.js"
 import bcrypt from 'bcryptjs'
+import { toRelativeUploadPath } from "../middleware/multer.js";
 
 // Helper to get local relative path
 const getLocalUrl = (req, file) => {
   if (!file) return null;
-  return file.path.replace(/\\/g, "/");
+  return toRelativeUploadPath(file);
 };
 
 export const create = async (req, res) => {

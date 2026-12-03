@@ -17,6 +17,9 @@ const cpUpload = upload.fields([
   { name: "pathologyDocs", maxCount: 1 },
   { name: "cmoCertificate", maxCount: 1 },
   { name: "nablCert", maxCount: 1 },
+  { name: "gstCertificate", maxCount: 1 },
+  { name: "gstDoc", maxCount: 1 },
+  { name: "paymentQr", maxCount: 1 },
   { name: "certificationFiles", maxCount: 10 },
 ]);
 

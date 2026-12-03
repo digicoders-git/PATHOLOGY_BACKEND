@@ -70,4 +70,36 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB Limit
 });
 
+export const toRelativeUploadPath = (fileOrPath) => {
+  if (!fileOrPath) return "";
+  const raw = typeof fileOrPath === "string" ? fileOrPath : fileOrPath.path || "";
+  if (!raw) return "";
+  const normalized = raw.replace(/\\/g, "/").trim();
+  const idx = normalized.indexOf("/uploads/");
+  if (idx !== -1) return normalized.slice(idx + 1);
+  if (normalized.startsWith("uploads/")) return normalized;
+  return normalized.replace(/^\/+/, "");
+};
+
+export const toPublicUploadUrl = (fileOrPath) => {
+  if (!fileOrPath) return "";
+  if (typeof fileOrPath === "string") {
+    const trimmed = fileOrPath.trim();
+    if (!trimmed) return "";
+    const normalized = trimmed.replace(/\\/g, "/");
+    const idx = normalized.indexOf("/uploads/");
+    if (idx !== -1) {
+      return `https://api.laboindia.com/${normalized.slice(idx + 1)}`;
+    }
+    if (normalized.startsWith("uploads/")) {
+      return `https://api.laboindia.com/${normalized}`;
+    }
+    return normalized
+      .replace(/^http:\/\/localhost:\d+/i, "https://api.laboindia.com")
+      .replace(/^http:\/\/api\.laboindia\.com/i, "https://api.laboindia.com");
+  }
+  const rel = toRelativeUploadPath(fileOrPath);
+  return rel ? `https://api.laboindia.com/${rel}` : "";
+};
+
 export default upload;

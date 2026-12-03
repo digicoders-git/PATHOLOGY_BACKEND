@@ -278,7 +278,7 @@ export const bookTest = async (req, res) => {
 
     // Populate details for confirmation screen
     const confirmedBooking = await TestBooking.findById(booking._id)
-      .populate("labId", "labName fullAddress phone areaName city")
+      .populate("labId", "labName fullAddress phone areaName city paymentQr upiId")
       .populate({
         path: "labTestPricingId",
         populate: { path: "test", select: "title" }
@@ -309,7 +309,7 @@ export const getMyBookings = async (req, res) => {
     
     // Fetch from new app flow (TestBooking)
     const newBookingsPromise = (await import("../../model/testBooking.model.js")).default.find({ patientId })
-      .populate("labId", "labName labLogo fullAddress areaName city")
+      .populate("labId", "labName labLogo fullAddress areaName city phone paymentQr upiId")
       .populate({
         path: "labTestPricingId",
         populate: { path: "test", select: "title" }
@@ -319,7 +319,7 @@ export const getMyBookings = async (req, res) => {
 
     // Fetch from old direct flow (Booking)
     const oldBookingsPromise = (await import("../../model/booking.model.js")).default.find({ patient: patientId })
-      .populate("registration", "labName labLogo fullAddress areaName city")
+      .populate("registration", "labName labLogo fullAddress areaName city phone paymentQr upiId")
       .populate("tests.test", "title")
       .sort({ createdAt: -1 });
 
