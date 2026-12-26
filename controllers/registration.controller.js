@@ -23,12 +23,17 @@ const getFileUrl = async (file) => {
 
 export const createRegistration = async (req, res) => {
   try {
-    const { phone, email } = req.body;
+    const cleanPhone = (req.body.phone || "").toString().trim();
+    const cleanEmail = (req.body.email || "").toString().trim();
+
+    const duplicateChecks = [];
+    if (cleanPhone) duplicateChecks.push({ phone: cleanPhone });
+    if (cleanEmail) duplicateChecks.push({ email: cleanEmail });
 
     // Check if pathology already exists
-    const existingPathology = await Registration.findOne({
-      $or: [{ phone }, { email }]
-    });
+    const existingPathology = duplicateChecks.length > 0
+      ? await Registration.findOne({ $or: duplicateChecks })
+      : null;
 
     if (existingPathology) {
       return res.status(400).json({
@@ -39,6 +44,11 @@ export const createRegistration = async (req, res) => {
 
     // console.log("Incoming Registration Request Body:", req.body);
     const formData = { ...req.body };
+    if (cleanEmail) {
+      formData.email = cleanEmail;
+    } else {
+      delete formData.email;
+    }
 
     // Handle single files
     if (req.files) {
@@ -699,6 +709,17 @@ export const updateRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const formData = { ...req.body };
+    let unsetEmail = false;
+
+    if (typeof formData.email === "string") {
+      const trimmedEmail = formData.email.trim();
+      if (trimmedEmail) {
+        formData.email = trimmedEmail;
+      } else {
+        delete formData.email;
+        unsetEmail = true;
+      }
+    }
 
     // Check if phone or email already exists for another pathology
     if (formData.phone || formData.email) {
@@ -858,7 +879,10 @@ export const updateRegistration = async (req, res) => {
       formData.gstin = formData.gstin.trim().toUpperCase();
     }
 
-    const updated = await Registration.findByIdAndUpdate(id, formData, { new: true });
+    const updatePayload = unsetEmail
+      ? { $set: formData, $unset: { email: 1 } }
+      : formData;
+    const updated = await Registration.findByIdAndUpdate(id, updatePayload, { new: true });
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Registration not found" });

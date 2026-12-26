@@ -272,6 +272,17 @@ export const updatePathologyProfile = async (req, res) => {
   try {
     const id = req.user.id;
     const formData = { ...req.body };
+    let unsetEmail = false;
+
+    if (typeof formData.email === "string") {
+      const trimmedEmail = formData.email.trim();
+      if (trimmedEmail) {
+        formData.email = trimmedEmail;
+      } else {
+        delete formData.email;
+        unsetEmail = true;
+      }
+    }
 
     // Check if phone or email already exists for another pathology
     if (formData.phone || formData.email) {
@@ -447,7 +458,10 @@ const resolveDiscountPercent = (price, discountPrice, rawPercent) => {
       if (formData[key] === "false") formData[key] = false;
     });
 
-    const updated = await Registration.findByIdAndUpdate(id, formData, { new: true });
+    const updatePayload = unsetEmail
+      ? { $set: formData, $unset: { email: 1 } }
+      : formData;
+    const updated = await Registration.findByIdAndUpdate(id, updatePayload, { new: true });
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Pathology not found" });

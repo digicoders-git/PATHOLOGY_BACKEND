@@ -71,8 +71,9 @@ const registrationSchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: true,
+      trim: true,
       unique: true,
+      sparse: true,
     },
     password: {
       type: String,
@@ -282,4 +283,25 @@ const registrationSchema = new mongoose.Schema(
 
 registrationSchema.index({ location: "2dsphere" });
 
-export default mongoose.model("Registration", registrationSchema);
+const Registration = mongoose.model("Registration", registrationSchema);
+
+// Ensure legacy non-sparse unique email_1 index is upgraded to sparse unique
+// so multiple laboratories can register without an email address.
+const ensureSparseEmailIndex = async () => {
+  try {
+    const indexes = await Registration.collection.indexes();
+    const emailIdx = indexes.find((idx) => idx.name === "email_1");
+    if (emailIdx && !emailIdx.sparse) {
+      await Registration.collection.dropIndex("email_1");
+      await Registration.syncIndexes();
+    }
+  } catch (_) {}
+};
+
+if (mongoose.connection.readyState === 1) {
+  ensureSparseEmailIndex();
+} else {
+  mongoose.connection.once("open", ensureSparseEmailIndex);
+}
+
+export default Registration;
