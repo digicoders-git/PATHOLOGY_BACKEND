@@ -8,37 +8,12 @@ import mongoose from "mongoose";
 import { createNotification } from "../notification.controller.js";
 import Otp from "../../model/patient/otp.model.js";
 import { sendOtpSms } from "../../services/smsService.js";
-import { toPublicUploadUrl } from "../../middleware/multer.js";
+import { normalizeLabMediaFields, toPublicUploadUrl } from "../../middleware/multer.js";
 
 // Helper to get full live URL for local uploads
 const getLocalUrl = (req, file) => {
   if (!file) return null;
-  return toPublicUploadUrl(file);
-};
-
-const normalizeLabMediaFields = (obj) => {
-  if (!obj || typeof obj !== "object") return obj;
-  const mediaKeys = [
-    "labLogo",
-    "labBanner",
-    "paymentQr",
-    "pathologyDocs",
-    "cmoCertificate",
-    "gstCertificate",
-    "gstDoc",
-    "nablCert",
-  ];
-  for (const key of mediaKeys) {
-    if (obj[key]) {
-      obj[key] = toPublicUploadUrl(obj[key]);
-    }
-  }
-  if (Array.isArray(obj.Certification)) {
-    obj.Certification = obj.Certification.map((c) =>
-      c && typeof c === "object" && c.file ? { ...c, file: toPublicUploadUrl(c.file) } : c
-    );
-  }
-  return obj;
+  return toPublicUploadUrl(file, req);
 };
 
 export const sendPathologyOtp = async (req, res) => {

@@ -7,18 +7,18 @@ const require = createRequire(import.meta.url);
 const XLSX = require('xlsx');
 import fs from "fs";
 import { createNotification } from "./notification.controller.js";
-import { toPublicUploadUrl } from "../middleware/multer.js";
+import { normalizeLabMediaFields, toPublicUploadUrl } from "../middleware/multer.js";
 
 // Helper: returns full live URL for local uploads
 const getLocalUrl = (req, file) => {
   if (!file) return null;
-  return toPublicUploadUrl(file);
+  return toPublicUploadUrl(file, req);
 };
 
 // Same helper for images (no cloudinary)
-const getFileUrl = async (file) => {
+const getFileUrl = async (file, req = null) => {
   if (!file) return null;
-  return toPublicUploadUrl(file);
+  return toPublicUploadUrl(file, req);
 };
 
 export const createRegistration = async (req, res) => {
@@ -276,7 +276,9 @@ export const createRegistration = async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Registration submitted successfully",
-      data: registration,
+      data: normalizeLabMediaFields(
+        registration.toObject ? registration.toObject() : registration
+      ),
     });
   } catch (error) {
     console.error("REGISTRATION_SUBMISSION_ERROR:", error);
@@ -471,7 +473,7 @@ export const getAllRegistrations = async (req, res) => {
           WT.deleteMany({ labId: obj._id, description: { $regex: /Welcome Bonus/i } }).exec();
         }).catch(() => {});
       }
-      return obj;
+      return normalizeLabMediaFields(obj);
     });
 
     res.status(200).json({
@@ -531,7 +533,7 @@ export const getRegistrationById = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        ...registration.toObject(),
+        ...normalizeLabMediaFields(registration.toObject()),
         testPricing: tests,
       },
     });
@@ -582,7 +584,9 @@ export const updateRegistrationStatus = async (req, res) => {
     res.status(200).json({
       success: true,
       message: `Status updated to ${isTrue ? "Active" : "Inactive"}${isTrue ? " and Approved" : ""}`,
-      data: registration,
+      data: normalizeLabMediaFields(
+        registration.toObject ? registration.toObject() : registration
+      ),
     });
   } catch (error) {
     res.status(500).json({
@@ -678,7 +682,9 @@ export const updateApprovalStatus = async (req, res) => {
     res.status(200).json({
       success: true,
       message: `Lab registration marked as ${approvalStatus}`,
-      data: registration,
+      data: normalizeLabMediaFields(
+        registration.toObject ? registration.toObject() : registration
+      ),
     });
   } catch (error) {
     console.error("UPDATE_APPROVAL_STATUS_ERR:", error);
@@ -907,7 +913,9 @@ export const updateRegistration = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Registration updated successfully",
-      data: updated,
+      data: normalizeLabMediaFields(
+        updated.toObject ? updated.toObject() : updated
+      ),
     });
   } catch (error) {
     console.error("Update Error:", error);
@@ -1147,7 +1155,7 @@ export const getNearbyLabs = async (req, res) => {
     res.status(200).json({
       success: true,
       count: populated.length,
-      data: populated,
+      data: populated.map((lab) => normalizeLabMediaFields(lab)),
     });
   } catch (error) {
     console.error("NEARBY_LABS_ERROR:", error);
@@ -1183,7 +1191,9 @@ export const getLabsByTest = async (req, res) => {
       success: true,
       count: availableLabs.length,
       data: availableLabs.map(item => ({
-        lab: item.registration,
+        lab: normalizeLabMediaFields(
+          item.registration?.toObject ? item.registration.toObject() : item.registration
+        ),
         pricing: {
           mrp: item.price,
           sellingPrice: item.discountPrice,

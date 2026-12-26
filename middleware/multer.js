@@ -14,7 +14,13 @@ const storage = multer.diskStorage({
     if (file.fieldname === "labLogo") subfolder = "registrations/logos";
     else if (file.fieldname === "labBanner") subfolder = "registrations/banners";
     else if (file.fieldname === "certificationFiles") subfolder = "registrations/certifications";
-    else if (file.fieldname === "pathologyDocs" || file.fieldname === "cmoCertificate") subfolder = "registrations/docs";
+    else if (
+      file.fieldname === "pathologyDocs" ||
+      file.fieldname === "cmoCertificate" ||
+      file.fieldname === "gstCertificate" ||
+      file.fieldname === "gstDoc"
+    ) subfolder = "registrations/docs";
+    else if (file.fieldname === "paymentQr") subfolder = "registrations/qr";
     else if (file.fieldname === "profilePhoto") subfolder = "profiles";
     else if (file.fieldname === "testReport") subfolder = "reports";
     else if (file.fieldname === "categoryIcon") subfolder = "categories";
@@ -81,12 +87,39 @@ export const toRelativeUploadPath = (fileOrPath) => {
   return normalized.replace(/^\/+/, "");
 };
 
-export const toPublicUploadUrl = (fileOrPath) => {
+const getRequestOrigin = (req) => {
+  const configured = (process.env.PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+
+  if (req && typeof req.get === "function") {
+    const host = (req.get("host") || "").trim();
+    if (host && !/^localhost(?::\d+)?$/i.test(host) && !/^127\.0\.0\.1(?::\d+)?$/i.test(host)) {
+      const forwardedProto = (req.headers?.["x-forwarded-proto"] || req.protocol || "https")
+        .toString()
+        .split(",")[0]
+        .trim();
+      const proto = host.includes("laboindia.com") || host.includes("onrender.com")
+        ? "https"
+        : (forwardedProto || "https");
+      return `${proto}://${host}`;
+    }
+  }
+  return "https://api.laboindia.com";
+};
+
+export const toPublicUploadUrl = (fileOrPath, req = null) => {
   if (!fileOrPath) return "";
   if (typeof fileOrPath === "string") {
     const trimmed = fileOrPath.trim();
     if (!trimmed) return "";
     const normalized = trimmed.replace(/\\/g, "/");
+
+    // Preserve external Render upload URLs (upgrade http -> https only; do not rewrite to api.laboindia.com)
+    if (/^https?:\/\/[^/]*onrender\.com\/uploads\//i.test(normalized)) {
+      return normalized.replace(/^http:\/\//i, "https://");
+    }
+
+    // Strip any server filesystem prefix like /www/wwwroot/PATHOLOGY_BACKEND/uploads/...
     const idx = normalized.indexOf("/uploads/");
     if (idx !== -1) {
       return `https://api.laboindia.com/${normalized.slice(idx + 1)}`;
@@ -98,8 +131,36 @@ export const toPublicUploadUrl = (fileOrPath) => {
       .replace(/^http:\/\/localhost:\d+/i, "https://api.laboindia.com")
       .replace(/^http:\/\/api\.laboindia\.com/i, "https://api.laboindia.com");
   }
+
   const rel = toRelativeUploadPath(fileOrPath);
-  return rel ? `https://api.laboindia.com/${rel}` : "";
+  return rel ? `${getRequestOrigin(req)}/${rel}` : "";
+};
+
+export const normalizeLabMediaFields = (obj) => {
+  if (!obj || typeof obj !== "object") return obj;
+  const mediaKeys = [
+    "labLogo",
+    "labBanner",
+    "paymentQr",
+    "pathologyDocs",
+    "cmoCertificate",
+    "gstCertificate",
+    "gstDoc",
+    "nablCert",
+  ];
+  for (const key of mediaKeys) {
+    if (obj[key]) {
+      obj[key] = toPublicUploadUrl(obj[key]);
+    }
+  }
+  if (Array.isArray(obj.Certification)) {
+    obj.Certification = obj.Certification.map((c) =>
+      c && typeof c === "object" && c.file
+        ? { ...c, file: toPublicUploadUrl(c.file) }
+        : c
+    );
+  }
+  return obj;
 };
 
 export default upload;
